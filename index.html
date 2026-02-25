@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>eCloud Digital – Render 3D Camiseta</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0d0d0d;
+      font-family: 'Segoe UI', sans-serif;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      padding: 14px 32px;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255,255,255,0.04);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    header h1 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      color: #e0e0e0;
+    }
+    header span {
+      font-size: 0.75rem;
+      color: #888;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    #canvas-container {
+      flex: 1;
+      width: 100%;
+      position: relative;
+    }
+    canvas { display: block; width: 100% !important; height: 100% !important; }
+    #controls {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+    }
+    .btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.18);
+      color: #ddd;
+      padding: 8px 20px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      letter-spacing: 0.06em;
+      transition: all 0.2s;
+    }
+    .btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+    .btn.active { background: rgba(255,255,255,0.22); color: #fff; border-color: rgba(255,255,255,0.4); }
+    #hint {
+      position: absolute;
+      top: 18px;
+      right: 24px;
+      font-size: 0.72rem;
+      color: #666;
+      letter-spacing: 0.05em;
+      line-height: 1.6;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>eCloud Digital — Camiseta 3D</h1>
+  <span>Three.js Render</span>
+</header>
+
+<div id="canvas-container">
+  <div id="hint">Arrastrá para rotar<br>Scroll para zoom</div>
+  <div id="controls">
+    <button class="btn active" id="btn-white">Blanco</button>
+    <button class="btn" id="btn-black">Negro</button>
+    <button class="btn" id="btn-navy">Azul marino</button>
+    <button class="btn" id="btn-spin">Auto-rotar</button>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ─── Scene setup ────────────────────────────────────────────────
+const container = document.getElementById('canvas-container');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111111);
+scene.fog = new THREE.Fog(0x111111, 12, 30);
+
+const camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.1, 100);
+camera.position.set(0, 0.5, 7);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 3;
+controls.maxDistance = 14;
+controls.maxPolarAngle = Math.PI * 0.85;
+controls.target.set(0, 0, 0);
+
+// ─── Lights ─────────────────────────────────────────────────────
+const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+scene.add(ambient);
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+keyLight.position.set(3, 6, 5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xbbd4ff, 0.6);
+fillLight.position.set(-4, 2, -2);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xffffff, 0.4);
+rimLight.position.set(0, -3, -5);
+scene.add(rimLight);
+
+// ─── T-shirt geometry ────────────────────────────────────────────
+// We'll build the t-shirt from custom Shape + ExtrudeGeometry for the body,
+// and BoxGeometry for sleeves / collar pieces, then merge into a Group.
+
+const DEPTH = 0.18; // shirt thickness
+
+function makeShirt(color = 0xffffff) {
+  const group = new THREE.Group();
+
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.78,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+
+  // ── Body shape ──────────────────────────────────────────────
+  const bodyShape = new THREE.Shape();
+  // Start bottom-left corner, go counter-clockwise
+  const bw = 1.55; // half-width at bottom
+  const bh = 2.6;  // height of body
+  const nw = 0.52; // half neck-width
+  const nh = 0.30; // neck depth
+  const sw = 0.28; // shoulder step width
+  const sh = 0.14; // shoulder step height
+
+  bodyShape.moveTo(-bw, -bh);
+  bodyShape.lineTo( bw, -bh);
+  bodyShape.lineTo( bw,  bh - sh);
+  bodyShape.lineTo( bw - sw,  bh);        // shoulder right-outer
+  bodyShape.lineTo( nw + 0.06,  bh);      // right shoulder top
+  // neck curve
+  bodyShape.quadraticCurveTo( nw,  bh + 0.04,  nw,  bh - nh);
+  bodyShape.quadraticCurveTo( nw * 0.4,  bh - nh * 1.6,  0,  bh - nh * 1.4);
+  bodyShape.quadraticCurveTo(-nw * 0.4,  bh - nh * 1.6, -nw,  bh - nh);
+  bodyShape.quadraticCurveTo(-nw,  bh + 0.04, -nw - 0.06,  bh);
+  bodyShape.lineTo(-(bw - sw),  bh);      // left shoulder top
+  bodyShape.lineTo(-bw,  bh - sh);
+  bodyShape.lineTo(-bw, -bh);
+
+  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: DEPTH,
+    bevelEnabled: true,
+    bevelSize: 0.012,
+    bevelThickness: 0.012,
+    bevelSegments: 3,
+  });
+  bodyGeo.center();
+  const body = new THREE.Mesh(bodyGeo, mat);
+  body.castShadow = true;
+  group.add(body);
+
+  // ── Sleeves ──────────────────────────────────────────────────
+  // Left sleeve (from viewer perspective = right side)
+  function makeSleeve(side) {
+    const s = new THREE.Shape();
+    const sign = side; // +1 right, -1 left
+    const ox = sign * (bw - sw * 0.5);  // attach X
+    const oy = bh - sh * 0.5 - 0.2;    // attach Y (in body space, before centering)
+
+    // sleeve: trapezoid extruded
+    const sw2 = 0.72;
+    const sh2 = 0.55;
+    const ew  = 0.55; // end width (narrower at end)
+    const len = 1.5;
+
+    const angle = sign * (-0.38); // tilt
+
+    s.moveTo(0,  sh2 / 2);
+    s.lineTo(0, -sh2 / 2);
+    s.lineTo(sign * len, -ew / 2);
+    s.lineTo(sign * len,  ew / 2);
+    s.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: DEPTH,
+      bevelEnabled: true,
+      bevelSize: 0.010,
+      bevelThickness: 0.010,
+      bevelSegments: 2,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    // position at shoulder join
+    const bodyOffsetY = -(bh + sh * 0.5) / 2 + 0.05; // account for body centering (approx)
+    mesh.position.set(sign * (bw * 0.5 + sw * 0.2), bh * 0.18, -DEPTH * 0.5);
+    mesh.rotation.z = angle;
+    mesh.castShadow = true;
+    return mesh;
+  }
+
+  group.add(makeSleeve(1));
+  group.add(makeSleeve(-1));
+
+  return group;
+}
+
+let shirtGroup = makeShirt(0xffffff);
+scene.add(shirtGroup);
+
+// ─── Logo texture on shirt ────────────────────────────────────────
+// Draw "ecloud" text + digital mark on a canvas texture
+function buildLogoTexture(shirtColor) {
+  const size = 512;
+  const cv = document.createElement('canvas');
+  cv.width = size; cv.height = size;
+  const ctx = cv.getContext('2d');
+
+  // Fill base with shirt color
+  ctx.fillStyle = shirtColor === 0x0a0a0a ? '#111' : shirtColor === 0x0d1b3e ? '#0d1b3e' : '#fff';
+  ctx.fillRect(0, 0, size, size);
+
+  const textColor = shirtColor === 0xffffff ? '#111111' : '#ffffff';
+  const accentColor = '#4da6ff';
+
+  // ── Main brand text ──────────────────────────────────────────
+  ctx.fillStyle = textColor;
+  ctx.font = 'bold 72px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ecloud', size / 2, size / 2 - 30);
+
+  // ── Subtitle ─────────────────────────────────────────────────
+  ctx.fillStyle = accentColor;
+  ctx.font = '500 28px Arial, sans-serif';
+  ctx.letterSpacing = '8px';
+  ctx.fillText('DIGITAL', size / 2, size / 2 + 38);
+
+  // ── Horizontal accent lines ───────────────────────────────────
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2;
+  ctx.globalAlpha = 0.6;
+  ctx.beginPath(); ctx.moveTo(80, size / 2 + 62); ctx.lineTo(size - 80, size / 2 + 62); ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // ── Small cloud icon (simple) ─────────────────────────────────
+  ctx.fillStyle = accentColor;
+  ctx.globalAlpha = 0.85;
+  const cx = size / 2, cy = size / 2 - 88;
+  ctx.beginPath();
+  ctx.arc(cx,      cy, 18, 0, Math.PI * 2);
+  ctx.arc(cx - 22, cy + 6, 13, 0, Math.PI * 2);
+  ctx.arc(cx + 22, cy + 6, 13, 0, Math.PI * 2);
+  ctx.fill();
+  // base rectangle to close cloud bottom
+  ctx.fillRect(cx - 34, cy + 6, 68, 14);
+  ctx.globalAlpha = 1;
+
+  return new THREE.CanvasTexture(cv);
+}
+
+// Apply logo as a decal-like plane on the shirt front
+function addLogoPlane(shirtColor) {
+  const tex = buildLogoTexture(shirtColor);
+  const geo = new THREE.PlaneGeometry(1.8, 1.8);
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    transparent: true,
+    roughness: 0.85,
+    metalness: 0.0,
+    depthWrite: false,
+  });
+  const plane = new THREE.Mesh(geo, mat);
+  plane.position.set(0, 0, DEPTH * 0.5 + 0.002);
+  plane.name = 'logo';
+  return plane;
+}
+
+let logoPlane = addLogoPlane(0xffffff);
+shirtGroup.add(logoPlane);
+
+// ─── Ground shadow ────────────────────────────────────────────────
+const groundGeo = new THREE.PlaneGeometry(20, 20);
+const groundMat = new THREE.ShadowMaterial({ opacity: 0.35 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -3.4;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// subtle grid
+const grid = new THREE.GridHelper(18, 28, 0x333333, 0x222222);
+grid.position.y = -3.4;
+scene.add(grid);
+
+// ─── Color switching ──────────────────────────────────────────────
+const colors = {
+  'btn-white': 0xffffff,
+  'btn-black': 0x0a0a0a,
+  'btn-navy':  0x0d1b3e,
+};
+
+Object.keys(colors).forEach(id => {
+  document.getElementById(id).addEventListener('click', () => {
+    document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    const c = colors[id];
+    scene.remove(shirtGroup);
+    shirtGroup = makeShirt(c);
+    logoPlane = addLogoPlane(c);
+    shirtGroup.add(logoPlane);
+    scene.add(shirtGroup);
+  });
+});
+
+// ─── Auto-rotate ──────────────────────────────────────────────────
+let autoRotate = false;
+document.getElementById('btn-spin').addEventListener('click', () => {
+  autoRotate = !autoRotate;
+  document.getElementById('btn-spin').classList.toggle('active', autoRotate);
+  controls.autoRotate = autoRotate;
+  controls.autoRotateSpeed = 2.2;
+});
+
+// ─── Resize ───────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  const w = container.clientWidth, h = container.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+
+// ─── Animate ──────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
